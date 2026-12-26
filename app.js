@@ -1,5 +1,7 @@
 (() => {
 'use strict';
+/* LIVE AI: paste your Cloudflare Worker URL between the quotes so every visitor gets it */
+const AI_URL = '';
 const $ = s => document.querySelector(s);
 const memory = {};
 const store = {
@@ -36,6 +38,13 @@ const UI = {
   fail:['Could not reach the AI, so here are offline notes.','AI tidak dapat dihubungi, jadi ini nota luar talian.'],
   model:['Live body model','Model badan langsung'], play:['Play from low to high','Mainkan dari rendah ke tinggi'], stop:['Stop','Henti'],
   urine:['Urine','Air kencing'], nosign:['No obvious signs','Tiada tanda ketara'],
+  quiz:['Quiz','Kuiz'], dashboard:['Teacher dashboard','Papan pemuka guru'], begin:['Start 10-question quiz','Mula kuiz 10 soalan'], next:['Next','Seterusnya'],
+  qgland:['Which gland or organ secretes this hormone?','Kelenjar atau organ manakah merembeskan hormon ini?'], qjob:['What does this hormone do?','Apakah fungsi hormon ini?'], qlow:['A low level of which hormone causes this?','Aras rendah hormon manakah menyebabkan keadaan ini?'],
+  right:['Correct!','Betul!'], notyet:['Not quite. The correct answer is marked ✓.','Belum tepat. Jawapan betul ditanda ✓.'], score:['Score','Skor'], history:['My quiz results','Keputusan kuiz saya'],
+  saved:['Result saved in this browser.','Keputusan disimpan dalam pelayar ini.'], sending:['Sending to your teacher…','Menghantar kepada guru…'], sent:['Result sent to your teacher.','Keputusan dihantar kepada guru.'], unsent:['Saved here, but not sent to your teacher.','Disimpan di sini, tetapi tidak dihantar kepada guru.'],
+  code:['Teacher code','Kod guru'], loadclass:['Load class results','Muatkan keputusan kelas'], localonly:['Showing results from this browser only.','Menunjukkan keputusan dalam pelayar ini sahaja.'], classdata:['Class results','Keputusan kelas'], loadfail:['Could not load. Check the code and Worker setup.','Gagal dimuatkan. Semak kod dan tetapan Worker.'],
+  students:['Students','Pelajar'], attempts:['Attempts','Cubaan'], average:['Average','Purata'], latest:['Latest','Terkini'], best:['Best','Terbaik'], change:['Change since first','Perubahan sejak cubaan pertama'],
+  reteach:['Topics to reteach (weakest first)','Topik untuk diulang ajar (paling lemah dahulu)'], support:['Needs support','Perlu bantuan'], csv:['Download CSV','Muat turun CSV'], nodata:['No results yet.','Belum ada keputusan.'],
   error:['This view could not load. Try again.','Paparan ini tidak dapat dimuatkan. Cuba lagi.']
 };
 
@@ -206,7 +215,93 @@ function update() {
 }
 
 const go = r => { if (location.hash === '#' + r) render(); else location.hash = r; };
+const shuffle = a => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(v => v[1]);
+const apiBase = () => (AI_URL || store.get('endpoint', '')).replace(/\/+$/, '');
+const isTeacher = () => session()?.role === 'teacher';
+const byId = id => H.find(h => h.id === id);
+const label = (type, k) => type === 'gland' ? t(NAMES[k]) : t(type === 'job' ? byId(k).job : byId(k).name);
+function startQuiz() {
+  const all = shuffle(H.flatMap(h => ['gland', 'job', 'low'].filter(type => !(type === 'low' && ['adrenaline', 'glucagon'].includes(h.id))).map(type => ({ type, h: h.id })))).slice(0, 10);
+  const items = all.map(q => {
+    const answer = q.type === 'gland' ? byId(q.h).s : q.h;
+    const pool = [...new Set(H.map(h => q.type === 'gland' ? h.s : h.id))].filter(k => k !== answer);
+    return { ...q, answer, opts: shuffle([answer, ...shuffle(pool).slice(0, 3)]) };
+  });
+  state.quiz = { items, i: 0, pick: null, score: 0, topics: {}, status: 'saved' };
+  render();
+}
+function answer(k) {
+  const z = state.quiz; if (!z || z.pick !== null) return;
+  const q = z.items[z.i], ok = k === q.answer, r = z.topics[q.h] || [0, 0];
+  z.pick = k; z.score += ok; z.topics[q.h] = [r[0] + ok, r[1] + 1];
+  render();
+}
+async function nextQuestion() {
+  const z = state.quiz; if (!z || z.pick === null) return;
+  z.i++; z.pick = null;
+  if (z.i < z.items.length) return render();
+  const p = who(), rec = { n: p.name, s: z.score, of: z.items.length, t: Date.now(), h: z.topics };
+  if (p.guest || p.role !== 'student') return render();
+  store.set('results', [...store.get('results', []), rec].slice(-500));
+  if (!apiBase()) return render();
+  z.status = 'sending'; render();
+  try {
+    const res = await fetch(apiBase() + '/results', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec), signal: AbortSignal.timeout(15000) });
+    z.status = res.ok ? 'sent' : 'unsent';
+  } catch { z.status = 'unsent'; }
+  if (state.quiz === z && route() === 'quiz') render();
+}
+function quizPage() {
+  const z = state.quiz;
+  if (!z) return `<h1>${u('quiz')}</h1>${btn('begin', u('begin'), 'class="primary"')}`;
+  if (z.i >= z.items.length) return `<h1>${u('score')}: ${z.score}/${z.items.length}</h1><p>${who().guest || isTeacher() ? '' : u(z.status)}</p>${btn('begin', u('begin'), 'class="primary"')}`;
+  const q = z.items[z.i], h = byId(q.h), done = z.pick !== null;
+  return `<h1>${u('quiz')} ${z.i + 1}/${z.items.length}</h1><section class="panel"><h2>${u('q' + q.type)}</h2><p><b>${t(q.type === 'low' ? h.lo[1] : h.name)}</b></p>
+  <div class="options">${q.opts.map(k => btn('answer', (done && k === q.answer ? '✓ ' : done && k === z.pick ? '✗ ' : '') + label(q.type, k), `data-id="${k}" ${done ? 'disabled' : ''}`)).join('')}</div>
+  ${done ? `<p role="status">${u(z.pick === q.answer ? 'right' : 'notyet')} ${t(h.ex)}</p>${btn('next', u('next'), 'class="primary"')}` : ''}</section>`;
+}
+const records = () => state.data || store.get('results', []);
+function summary() {
+  const groups = {}, topics = {};
+  [...records()].sort((a, b) => a.t - b.t).forEach(r => {
+    (groups[String(r.n).trim().toLowerCase()] ||= []).push(r);
+    Object.entries(r.h || {}).forEach(([id, [c, n]]) => { if (!byId(id)) return; const x = topics[id] ||= [0, 0]; x[0] += c; x[1] += n; });
+  });
+  const pct = r => Math.round(100 * r.s / r.of);
+  const rows = Object.values(groups).map(a => ({ name: a.at(-1).n, count: a.length, latest: pct(a.at(-1)), best: Math.max(...a.map(pct)), change: pct(a.at(-1)) - pct(a[0]), avg: Math.round(a.reduce((x, r) => x + pct(r), 0) / a.length) })).sort((a, b) => a.avg - b.avg);
+  const weak = Object.entries(topics).map(([id, [c, n]]) => ({ id, p: Math.round(100 * c / n) })).sort((a, b) => a.p - b.p);
+  return { rows, weak, total: records().length, mean: records().length ? Math.round(records().reduce((x, r) => x + pct(r), 0) / records().length) : 0 };
+}
+function dashboardPage() {
+  const d = summary();
+  const tile = (k, v) => `<div class="panel"><span class="muted">${u(k)}</span><h2>${v}</h2></div>`;
+  return `<h1>${u('dashboard')}</h1>
+  <form id="classform" class="row"><label>${u('code')} <input name="code" type="password" required></label><button class="primary">${u('loadclass')}</button></form>
+  <p role="status">${u(state.dataMsg || (state.data ? 'classdata' : 'localonly'))}</p>
+  <div class="live">${tile('students', d.rows.length)}${tile('attempts', d.total)}${tile('average', d.mean + '%')}</div>
+  ${d.total ? `<section class="panel table"><table><thead><tr>${['name','attempts','average','latest','best','change'].map(k => `<th>${u(k)}</th>`).join('')}</tr></thead><tbody>${d.rows.map(r => `<tr><th>${esc(r.name)}${r.avg < 50 ? ` <span class="chip">${u('support')}</span>` : ''}</th><td>${r.count}</td><td>${r.avg}%</td><td>${r.latest}%</td><td>${r.best}%</td><td>${r.change > 0 ? '+' : ''}${r.change}</td></tr>`).join('')}</tbody></table></section>
+  <section class="panel"><h2>${u('reteach')}</h2>${d.weak.map(w => `<label class="meter">${t(byId(w.id).name)}: ${w.p}%<meter min="0" max="100" low="50" high="75" optimum="100" value="${w.p}"></meter></label>`).join('')}</section>${btn('csv', u('csv'))}` : `<p>${u('nodata')}</p>`}`;
+}
+async function loadClass(code) {
+  state.data = null; state.dataMsg = 'loadfail';
+  try {
+    const res = await fetch(apiBase() + '/results', { headers: { 'X-Teacher-Code': code }, signal: AbortSignal.timeout(15000) });
+    const body = await res.json();
+    if (apiBase() && res.ok && Array.isArray(body.results)) { state.data = body.results; state.dataMsg = ''; }
+  } catch {}
+  if (route() === 'dashboard') render();
+}
+function downloadCSV() {
+  const cell = v => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
+  const lines = [['name', 'score', 'out_of', 'date'], ...records().map(r => [r.n, r.s, r.of, new Date(r.t).toISOString()])];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(l => l.map(cell).join(',')).join('\n')], { type: 'text/csv' }));
+  a.download = 'results.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 const views = {
+  quiz: () => quizPage(),
+  dashboard: () => dashboardPage(),
   login: () => loginPage(),
   home: () => `<h1>${u('hero')}</h1><p>${u('intro')}</p><p><a class="btn primary" href="#simulator">${u('start')}</a></p><div class="row">${H.map(h => btn('pick', t(h.name), `data-id="${h.id}"`)).join('')}</div>`,
   simulator: () => { const h = hormone(); return `<h1>${t(h.name)}</h1><div class="sim">
@@ -218,17 +313,17 @@ const views = {
     <p>${u('view')}</p><div class="row" role="group" aria-label="${u('view')}">${['both','inside','outside','xray'].map(v => btn('view', u(v), `data-id="${v}" aria-pressed="${state.view === v}"`)).join('')}</div></section>
     <section class="panel" id="live"></section><div id="effects"></div></div></div>`; },
   guide: () => `<h1>${u('guide')}</h1><div class="panel table"><table><thead><tr><th>${u('hormone')}</th><th>${u('source')}</th><th>${u('target')}</th><th>${u('inbody')}</th></tr></thead><tbody>${H.map(h => `<tr><th>${btn('pick', t(h.name), `data-id="${h.id}"`)}</th><td>${t(h.gland)}</td><td>${h.t.map(i => t(NAMES[i])).join(', ')}</td><td>${t(h.job)}</td></tr>`).join('')}</tbody></table></div>`,
-  profile: () => { const p = who(), seen = store.get(exploredKey(), []); return `<h1>${u('profile')}</h1><section class="panel"><h2>${esc(p.name)}</h2><p>${u(p.role === 'teacher' ? 'teacher' : 'student')}</p><h3>${u('explored')}: ${seen.length}/${H.length}</h3><p>${H.filter(h => seen.includes(h.id)).map(h => t(h.name)).join(', ') || u('none')}</p><div class="row">${p.guest ? btn('auth', u('login') + ' / ' + u('signup')) : btn('signout', u('signout'))}</div></section>`; }
+  profile: () => { const p = who(), seen = store.get(exploredKey(), []); return `<h1>${u('profile')}</h1><section class="panel"><h2>${esc(p.name)}</h2><p>${u(p.role === 'teacher' ? 'teacher' : 'student')}</p><h3>${u('explored')}: ${seen.length}/${H.length}</h3><p>${H.filter(h => seen.includes(h.id)).map(h => t(h.name)).join(', ') || u('none')}</p><h3>${u('history')}</h3><p>${store.get('results', []).filter(r => r.n === p.name).slice(-5).map(r => `${new Date(r.t).toLocaleDateString(state.lang === 'bm' ? 'ms-MY' : 'en-MY')}: ${r.s}/${r.of}`).join('<br>') || u('nodata')}</p><div class="row">${p.guest ? btn('auth', u('login') + ' / ' + u('signup')) : btn('signout', u('signout'))}</div></section>`; }
 };
 
 /* First-time visitors see the login page until they sign in or choose guest */
-const route = () => { const r = location.hash.slice(1); if (!session() && !store.get('guest', false)) return 'login'; return Object.hasOwn(views, r) && !(r === 'login' && session()) ? r : 'home'; };
+const route = () => { const r = location.hash.slice(1); if (!session() && !store.get('guest', false)) return 'login'; return Object.hasOwn(views, r) && !(r === 'login' && session()) && !(r === 'dashboard' && !isTeacher()) ? r : 'home'; };
 function render() {
   stop();
   const r = route(), dark = document.documentElement.dataset.theme === 'dark';
   try {
     document.documentElement.lang = state.lang === 'bm' ? 'ms' : 'en';
-    $('#nav').innerHTML = Object.keys(views).filter(k => k !== 'login' && r !== 'login').map(k => `<a href="#${k}" ${k === r ? 'aria-current="page"' : ''}>${u(k)}</a>`).join('');
+    $('#nav').innerHTML = Object.keys(views).filter(k => k !== 'login' && r !== 'login' && (k !== 'dashboard' || isTeacher())).map(k => `<a href="#${k}" ${k === r ? 'aria-current="page"' : ''}>${u(k)}</a>`).join('');
     $('#tools').innerHTML = ['en','bm'].map(l => btn('lang', l.toUpperCase(), `data-id="${l}" aria-pressed="${state.lang === l}"`)).join('') +
       btn('theme', u(dark ? 'light' : 'dark')) + (r === 'login' ? '' : btn(session() ? 'go' : 'auth', session() ? esc(session().name) : u('login')) + btn('ai', u('assistant'), 'class="primary"'));
     $('#foot').textContent = u('disclaimer');
@@ -262,7 +357,7 @@ function submitAuth(f) {
   const user = found || { name, role: f.get('role'), pin: hash(key + pin) };
   if (!found) store.set('users', { ...users, [key]: user });
   store.set('session', { name: user.name, role: user.role });
-  state.user = ''; go('home');
+  state.user = ''; state.quiz = null; state.data = null; state.dataMsg = ''; go('home');
 }
 
 function offline(q, id) {
@@ -274,20 +369,20 @@ function offline(q, id) {
   return `${head}${t(h.gland)}. ${t(h.job)}`;
 }
 function drawAI() {
-  const url = store.get('endpoint', '');
+  const url = (AI_URL || store.get('endpoint', ''));
   $('#ai').setAttribute('aria-label', u('assistant'));
   $('#ai').innerHTML = `<div class="row">${btn('close', u('close'))}<h2>${u('assistant')}</h2></div><p class="muted">${u(url ? 'live' : 'offline')}: ${t(hormone().name)}</p>
   <div class="row">${['q1','q2','q3'].map(k => btn('quick', u(k), `data-id="${k}"`)).join('')}</div>
   <div class="log" role="log">${state.chat.map(m => `<p class="${m.role === 'user' ? 'me' : ''}">${esc(m.key ? u(m.key) : m.q !== undefined ? offline(m.q, m.id) : m.content)}</p>`).join('')}</div>
   <form id="askform" class="row"><input name="q" aria-label="${u('ask')}" placeholder="${u('ask')}" maxlength="500" required><button class="primary">${u('send')}</button></form>
-  <form id="endform"><label>${u('endpoint')}<input name="url" type="url" value="${esc(url)}" placeholder="https://…workers.dev"></label><button>${u('save')}</button></form>`;
+  ${AI_URL ? '' : `<form id="endform"><label>${u('endpoint')}<input name="url" type="url" value="${esc(url)}" placeholder="https://…workers.dev"></label><button>${u('save')}</button></form>`}`;
   const log = $('#ai .log'); log.scrollTop = log.scrollHeight;
 }
 let busy = false;
 async function ask(q, key) {
   if (busy || !q.trim()) return;
   const history = state.chat.filter(m => m.content).slice(-6).map(({ role, content }) => ({ role, content }));
-  const url = store.get('endpoint', ''), h = hormone();
+  const url = (AI_URL || store.get('endpoint', '')), h = hormone();
   /* Quick prompts keep their key, and offline replies keep the question, so both re-translate */
   state.chat.push({ role: 'user', key, content: q });
   if (!url) { state.chat.push({ role: 'assistant', q, id: h.id }); return drawAI(); }
@@ -313,9 +408,13 @@ document.addEventListener('click', e => {
   if (act === 'view') { state.view = id; render(); }
   if (act === 'go') location.hash = 'profile';
   if (act === 'auth') { state.msg = ''; go('login'); }
+  if (act === 'begin') startQuiz();
+  if (act === 'answer') answer(id);
+  if (act === 'next') nextQuestion();
+  if (act === 'csv') downloadCSV();
   if (act === 'guest') { store.set('guest', true); state.msg = ''; go('home'); }
   if (act === 'mode') { state.mode = id; state.msg = ''; render(); }
-  if (act === 'signout') { store.set('session', null); store.set('guest', false); state.msg = ''; state.mode = 'login'; state.chat = []; go('login'); }
+  if (act === 'signout') { store.set('session', null); store.set('guest', false); state.msg = ''; state.mode = 'login'; state.chat = []; state.quiz = null; state.data = null; state.dataMsg = ''; go('login'); }
   if (act === 'ai') { drawAI(); $('#ai').showModal(); }
   if (act === 'close') b.closest('dialog').close();
   if (act === 'quick') ask(u(id), id);
@@ -326,6 +425,7 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const f = new FormData(e.target);
   if (e.target.id === 'authform') submitAuth(f);
+  if (e.target.id === 'classform') loadClass(f.get('code'));
   if (e.target.id === 'askform') ask(f.get('q'));
   if (e.target.id === 'endform') { store.set('endpoint', f.get('url').trim()); drawAI(); }
 });
