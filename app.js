@@ -45,6 +45,7 @@ const UI = {
   code:['Teacher code','Kod guru'], loadclass:['Load class results','Muatkan keputusan kelas'], localonly:['Showing results from this browser only.','Menunjukkan keputusan dalam pelayar ini sahaja.'], classdata:['Class results','Keputusan kelas'], loadfail:['Could not load. Check the code and Worker setup.','Gagal dimuatkan. Semak kod dan tetapan Worker.'],
   students:['Students','Pelajar'], attempts:['Attempts','Cubaan'], average:['Average','Purata'], latest:['Latest','Terkini'], best:['Best','Terbaik'], change:['Change since first','Perubahan sejak cubaan pertama'],
   reteach:['Topics to reteach (weakest first)','Topik untuk diulang ajar (paling lemah dahulu)'], support:['Needs support','Perlu bantuan'], csv:['Download CSV','Muat turun CSV'], nodata:['No results yet.','Belum ada keputusan.'],
+  gradual:['These changes develop gradually over puberty, not instantly, and vary between people.','Perubahan ini berlaku secara beransur-ansur semasa akil baligh, bukan serta-merta, dan berbeza antara individu.'],
   error:['This view could not load. Try again.','Paparan ini tidak dapat dimuatkan. Cuba lagi.']
 };
 
@@ -116,10 +117,10 @@ const LIVE = {
   thyroxine:{m:[['Metabolic rate','Kadar metabolisme',12,50,92],['Heart rate','Kadar denyutan jantung',30,50,85]],lo:['cold','shake'],hi:['hot','sweat']},
   adh:{m:[['Water in blood','Air dalam darah',20,50,80],['Urine volume','Isi padu air kencing',95,50,12],['Urine concentration','Kepekatan air kencing',10,50,92]],dot:'#2b8fe0',lo:['thirst'],hi:[]},
   gh:{m:[['Growth rate','Kadar pertumbuhan',10,50,95],['Protein synthesis','Sintesis protein',20,50,85]],lo:[],hi:[]},
-  oestrogen:{m:[['Endometrium thickness','Ketebalan endometrium',12,50,85],['Bone protection','Perlindungan tulang',20,55,75]],lo:[],hi:[]},
-  testosterone:{m:[['Sperm production','Penghasilan sperma',15,70,35],['Muscle building','Pembinaan otot',20,50,80]],lo:[],hi:[]}
+  oestrogen:{m:[['Endometrium thickness','Ketebalan endometrium',12,50,85],['Bone protection','Perlindungan tulang',20,55,75]],lo:['delay'],mid:['breast','hips'],hi:['breast','hips','tender']},
+  testosterone:{m:[['Sperm production','Penghasilan sperma',15,70,35],['Muscle building','Pembinaan otot',20,50,80]],lo:['nohair'],mid:['moustache','broad'],hi:['moustache','broad','acne','bodyhair']}
 };
-const SIGNS = {sweat:['Sweating','Berpeluh'],thirst:['Thirsty','Dahaga'],shake:['Shaking','Menggeletar'],cold:['Feels cold','Berasa sejuk'],hot:['Feels hot','Berasa panas'],pale:['Pale skin','Kulit pucat'],wide:['Dilated pupils','Anak mata membesar']};
+const SIGNS = {nohair:['Little facial hair','Kurang bulu muka'],moustache:['Moustache','Misai'],broad:['Broader shoulders','Bahu lebih lebar'],acne:['Acne','Jerawat'],bodyhair:['More body hair','Lebih banyak bulu badan'],delay:['Delayed puberty changes','Perubahan akil baligh lewat'],breast:['Breast development','Perkembangan payudara'],hips:['Wider hips','Pinggul lebih lebar'],tender:['Possible breast tenderness','Payudara mungkin sakit'],sweat:['Sweating','Berpeluh'],thirst:['Thirsty','Dahaga'],shake:['Shaking','Menggeletar'],cold:['Feels cold','Berasa sejuk'],hot:['Feels hot','Berasa panas'],pale:['Pale skin','Kulit pucat'],wide:['Dilated pupils','Anak mata membesar']};
 let timer = null;
 function stop() { clearInterval(timer); timer = null; const b = $('#play'); if (b) b.textContent = u('play'); }
 function play() {
@@ -132,7 +133,7 @@ function play() {
   }, 200);
 }
 function live() {
-  const c = LIVE[state.h], L = state.level, b = band(), signs = b === 'low' ? c.lo : b === 'high' ? c.hi : [];
+  const c = LIVE[state.h], L = state.level, b = band(), signs = b === 'low' ? c.lo : b === 'high' ? c.hi : c.mid || [];
   const at = m => Math.round(L <= 50 ? m[2] + (m[3] - m[2]) * L / 50 : m[3] + (m[4] - m[3]) * (L - 50) / 50);
   const has = k => signs.includes(k);
   let inside = '';
@@ -144,14 +145,31 @@ function live() {
   const skin = has('pale') ? '#eee0d6' : has('hot') ? '#e8907a' : has('cold') ? '#b9c4dc' : '#d9a57b';
   const eye = has('wide') ? 7 : 3.5;
   const drops = has('sweat') ? [[55,55],[145,62],[100,35]].map(([x, y]) => `<path class="drop" style="animation-delay:-${(performance.now() / 1000 % 1.4).toFixed(2)}s" d="M${x} ${y}q-7 12 0 14q7-2 0-14" fill="#4bb3f0"/>`).join('') : '';
-  const mouth = signs.length ? 'M85 125q15-10 30 0' : 'M85 118q15 12 30 0';
+  const male = state.h === 'testosterone', female = state.h === 'oestrogen';
+  const mouth = signs.length && !male && !female ? 'M85 125q15-10 30 0' : 'M85 118q15 12 30 0';
   let cup = '';
   if (state.h === 'adh') {
     const h = at(c.m[1]) * .9, col = `hsl(48 95% ${Math.round(85 - at(c.m[2]) * .5)}%)`;
     cup = `<rect x="178" y="${150 - h}" width="44" height="${h}" fill="${col}"/><path d="M176 55v97h48V55" fill="none" stroke="currentColor" stroke-width="3"/><text x="200" y="170" text-anchor="middle" fill="currentColor" font-size="13">${u('urine')}</text>`;
   }
-  const outside = `<svg viewBox="0 0 ${cup ? 240 : 200} 180" role="img" aria-label="${signs.map(k => t(SIGNS[k])).join(', ') || u('nosign')}"><g class="${has('shake') ? 'shake' : ''}"><path d="M45 180q5-35 55-35t55 35z" fill="var(--organ)"/><circle cx="100" cy="85" r="58" fill="${skin}"/><path d="M45 70Q55 20 100 22t55 48q-55-30-110 0z" fill="#3b2a22"/><g fill="#1b1b1b"><circle cx="80" cy="88" r="${eye}"/><circle cx="120" cy="88" r="${eye}"/></g><path d="${mouth}" fill="none" stroke="#5a2b20" stroke-width="3"/></g>${drops}${cup}</svg>
-  <p>${signs.map(k => `<span class="chip">${t(SIGNS[k])}</span>`).join('') || u('nosign')}</p>`;
+  /* Puberty features grow gradually with the slider */
+  const g = L / 100;
+  let back = '', body = '<path d="M45 180q5-35 55-35t55 35z" fill="var(--organ)"/>', extra = '';
+  if (female) {
+    const hip = 28 + 32 * g, waist = 30 - 8 * g;
+    back = `<path d="M42 80Q40 15 100 18t58 62l${4 + 6 * g} ${30 + 55 * g}H${38 - 6 * g}z" fill="#3b2a22"/>`;
+    body = `<path d="M62 150q38-14 76 0Q${100 + waist} 185 ${100 + waist} 200Q${100 + hip} 220 ${100 + hip} 260H${100 - hip}Q${100 - hip} 220 ${100 - waist} 200Q${100 - waist} 185 62 150z" fill="var(--organ)"/><path d="M72 172q12 ${12 * g} 26 0m4 0q14 ${12 * g} 26 0" fill="none" stroke="currentColor" stroke-width="2"/>`;
+    extra = '<path d="M72 82l-6-4m10 1l-3-6m55 9l6-4m-10 1l3-6" stroke="#1b1b1b" stroke-width="2"/>';
+  }
+  if (male) {
+    const w = 42 + 30 * g;
+    body = `<path d="M${100 - w} 180q3-35 ${w}-35t${w} 35l-15 80H${115 - w}z" fill="var(--organ)"/>`;
+    extra = `<path d="M100 105q-12-4-24 8q14 3 24-3q10 6 24 3q-12-12-24-8z" fill="#3b2a22" opacity="${Math.max(0, g * 1.6 - .5).toFixed(2)}"/>`;
+    if (has('acne')) extra += [[68,104],[74,116],[130,102],[126,118],[112,62],[88,66]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="#c0392b"/>`).join('');
+    if (has('bodyhair')) extra += '<path d="M80 134l2 6m8-2l1 7m10-6v7m9-8l-1 7m10-9l-2 6" stroke="#3b2a22" stroke-width="2"/>';
+  }
+  const outside = `<svg viewBox="0 0 ${cup ? 240 : 200} ${male || female ? 265 : 180}" role="img" aria-label="${signs.map(k => t(SIGNS[k])).join(', ') || u('nosign')}"><g class="${has('shake') ? 'shake' : ''}">${back}${body}<circle cx="100" cy="85" r="58" fill="${skin}"/><path d="M45 70Q55 20 100 22t55 48q-55-30-110 0z" fill="#3b2a22"/><g fill="#1b1b1b"><circle cx="80" cy="88" r="${eye}"/><circle cx="120" cy="88" r="${eye}"/></g><path d="${mouth}" fill="none" stroke="#5a2b20" stroke-width="3"/>${extra}</g>${drops}${cup}</svg>
+  <p>${signs.map(k => `<span class="chip">${t(SIGNS[k])}</span>`).join('') || u('nosign')}</p>${male || female ? `<p class="muted">${u('gradual')}</p>` : ''}`;
   const part = (k, x) => `<div><h3>${u(k)}</h3>${x}</div>`;
   return `<h2>${u('model')}</h2><div class="live">${state.view === 'outside' ? '' : part('inside', inside)}${state.view === 'inside' ? '' : part('outside', outside)}</div>`;
 }
