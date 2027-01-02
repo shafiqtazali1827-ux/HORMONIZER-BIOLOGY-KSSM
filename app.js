@@ -47,6 +47,7 @@ const UI = {
   reteach:['Topics to reteach (weakest first)','Topik untuk diulang ajar (paling lemah dahulu)'], support:['Needs support','Perlu bantuan'], csv:['Download CSV','Muat turun CSV'], nodata:['No results yet.','Belum ada keputusan.'],
   gradual:['These changes develop gradually over puberty, not instantly, and vary between people.','Perubahan ini berlaku secara beransur-ansur semasa akil baligh, bukan serta-merta, dan berbeza antara individu.'],
   drag:['Drag or use arrow keys to rotate','Seret atau guna kekunci anak panah untuk memutar'],
+  molecule:['Adrenaline molecule (simplified, hydrogen atoms hidden). Red: oxygen. Blue: nitrogen. Grey: carbon.','Molekul adrenalina (dipermudah, atom hidrogen disembunyikan). Merah: oksigen. Biru: nitrogen. Kelabu: karbon.'],
   error:['This view could not load. Try again.','Paparan ini tidak dapat dimuatkan. Cuba lagi.']
 };
 
@@ -344,8 +345,8 @@ const views = {
   profile: () => { const p = who(), seen = store.get(exploredKey(), []); return `<h1>${u('profile')}</h1><section class="panel"><h2>${esc(p.name)}</h2><p>${u(p.role === 'teacher' ? 'teacher' : 'student')}</p><h3>${u('explored')}: ${seen.length}/${H.length}</h3><p>${H.filter(h => seen.includes(h.id)).map(h => t(h.name)).join(', ') || u('none')}</p><h3>${u('history')}</h3><p>${store.get('results', []).filter(r => r.n === p.name).slice(-5).map(r => `${new Date(r.t).toLocaleDateString(state.lang === 'bm' ? 'ms-MY' : 'en-MY')}: ${r.s}/${r.of}`).join('<br>') || u('nodata')}</p><div class="row">${p.guest ? btn('auth', u('login') + ' / ' + u('signup')) : btn('signout', u('signout'))}</div></section>`; }
 };
 
-/* First-time visitors see the login page until they sign in or choose guest */
-const route = () => { const r = location.hash.slice(1); if (!session() && !store.get('guest', false)) return 'login'; return Object.hasOwn(views, r) && !(r === 'login' && session()) && !(r === 'dashboard' && !isTeacher()) ? r : 'home'; };
+/* All content needs a signed-in session */
+const route = () => { const r = location.hash.slice(1); if (!session()) return 'login'; return Object.hasOwn(views, r) && !(r === 'login' && session()) && !(r === 'dashboard' && !isTeacher()) ? r : 'home'; };
 function render() {
   stop();
   const r = route(), dark = document.documentElement.dataset.theme === 'dark';
@@ -358,6 +359,7 @@ function render() {
     if (r === 'simulator') markSeen();
     $('#main').innerHTML = views[r]();
     if (r === 'simulator') update();
+    if (r === 'login' && !window.HormoneModel?.hero($('#hero'), u('molecule'))) $('#hero').nextElementSibling.remove();
   } catch (e) {
     console.error(e);
     $('#main').innerHTML = `<p role="alert">${UI.error[state.lang === 'bm' ? 1 : 0]}</p><a href="#home">${UI.home[0]} / ${UI.home[1]}</a>`;
@@ -368,13 +370,13 @@ function render() {
 const hash = s => [...s].reduce((a, c) => Math.imul(a ^ c.codePointAt(0), 16777619) >>> 0, 2166136261);
 function loginPage() {
   const m = state.mode;
-  return `<div class="login"><div><h1>KSSM Hormone Lab</h1><h2>${u('hero')}</h2><p>${u('intro')}</p></div>
+  return `<div class="login"><div><h1>KSSM Hormone Lab</h1><h2>${u('hero')}</h2><p>${u('intro')}</p><div id="hero"></div><p class="muted">${u('molecule')}</p></div>
   <section class="panel"><div class="row">${['login','signup'].map(k => btn('mode', u(k), `data-id="${k}" aria-pressed="${m === k}"`)).join('')}</div>
   <form id="authform"><label>${u('name')}<input name="user" autocomplete="username" maxlength="30" value="${esc(state.user)}" required></label>
   <label>${u('pin')}<input name="pin" type="password" autocomplete="${m === 'login' ? 'current' : 'new'}-password" minlength="4" required></label>
   ${m === 'signup' ? `<label>${u('role')}<select name="role"><option value="student">${u('student')}</option><option value="teacher">${u('teacher')}</option></select></label>` : ''}
   <p role="alert">${state.msg ? u(state.msg) : ''}</p><button class="primary">${u(m)}</button></form>
-  <hr>${btn('guest', u('guest'))}<p class="muted">${u('local')}</p></section></div>`;
+  <p class="muted">${u('local')}</p></section></div>`;
 }
 function submitAuth(f) {
   const name = f.get('user').trim(), pin = f.get('pin'), key = name.toLowerCase();
@@ -441,9 +443,8 @@ document.addEventListener('click', e => {
   if (act === 'next') nextQuestion();
   if (act === 'csv') downloadCSV();
   if (act === 'dim') { state.three = !state.three; render(); }
-  if (act === 'guest') { store.set('guest', true); state.msg = ''; go('home'); }
   if (act === 'mode') { state.mode = id; state.msg = ''; render(); }
-  if (act === 'signout') { store.set('session', null); store.set('guest', false); state.msg = ''; state.mode = 'login'; state.chat = []; state.quiz = null; state.data = null; state.dataMsg = ''; go('login'); }
+  if (act === 'signout') { store.set('session', null); state.msg = ''; state.mode = 'login'; state.chat = []; state.quiz = null; state.data = null; state.dataMsg = ''; go('login'); }
   if (act === 'ai') { drawAI(); $('#ai').showModal(); }
   if (act === 'close') b.closest('dialog').close();
   if (act === 'quick') ask(u(id), id);

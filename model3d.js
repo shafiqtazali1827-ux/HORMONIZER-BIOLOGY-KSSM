@@ -96,7 +96,50 @@ window.HormoneModel = (() => {
     renderer.render(scene, camera);
     frame = requestAnimationFrame(loop);
   }
+  /* Login page decoration: a turning adrenaline molecule */
+  let mol, molScene, molCam, molecule;
+  function initHero() {
+    mol = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    mol.setPixelRatio(Math.min(devicePixelRatio, 2));
+    molScene = new THREE.Scene();
+    molCam = new THREE.PerspectiveCamera(35, 1.5, .1, 50); molCam.position.z = 11;
+    const sun = new THREE.DirectionalLight(0xffffff, .7); sun.position.set(3, 4, 6);
+    molScene.add(new THREE.HemisphereLight(0xffffff, 0x334455, .8), sun);
+    molecule = new THREE.Group(); molScene.add(molecule);
+    const C = 0x7b8794, O = 0xe0433b, N = 0x3b6fe0;
+    const atoms = [[-2, .5], [-1, 1], [0, .5], [0, -.5], [-1, -1], [-2, -.5], [-3, 1, O], [-3, -1, O], [1, 1], [1, 2, O], [2, .5], [3, 1, N], [4, .5]]
+      .map(([x, y, c = C], i) => ({ p: new THREE.Vector3((x - .5) * 1.05, y * 1.1, Math.sin(i * 2) * .2), c }));
+    atoms.forEach(a => { const n = new THREE.Mesh(new THREE.SphereGeometry(a.c === C ? .33 : .4, 24, 18), new THREE.MeshPhongMaterial({ color: a.c, shininess: 80 })); n.position.copy(a.p); molecule.add(n); });
+    const stick = new THREE.MeshPhongMaterial({ color: 0xb8c7cc });
+    [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0], [0, 6], [5, 7], [2, 8], [8, 9], [8, 10], [10, 11], [11, 12]].forEach(([i, j]) => {
+      const a = atoms[i].p, d = atoms[j].p.clone().sub(a);
+      const n = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, d.length(), 10), stick);
+      n.position.copy(a).addScaledVector(d, .5);
+      n.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+      molecule.add(n);
+    });
+    mol.domElement.style.cssText = 'width:100%;display:block';
+    mol.domElement.setAttribute('role', 'img');
+  }
+  function spin(ms) {
+    const el = mol.domElement;
+    if (!el.isConnected) return;
+    const w = el.parentNode.clientWidth;
+    if (w && el.width !== Math.floor(w * mol.getPixelRatio())) mol.setSize(w, w / 1.5, false);
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) { molecule.rotation.y = Math.sin(ms / 1800) * .9; molecule.rotation.x = Math.sin(ms / 2600) * .25; }
+    mol.render(molScene, molCam);
+    requestAnimationFrame(spin);
+  }
   return {
+    hero(container, label) {
+      try {
+        if (!window.THREE) return false;
+        if (!mol) { try { initHero(); } catch (e) { mol = null; throw e; } }
+        mol.domElement.setAttribute('aria-label', label);
+        if (container.firstChild !== mol.domElement) { container.replaceChildren(mol.domElement); requestAnimationFrame(spin); }
+        return true;
+      } catch (e) { console.error(e); return false; }
+    },
     show(container, options) {
       try {
         if (!window.THREE) return false;
