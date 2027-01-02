@@ -2,7 +2,7 @@
 Static study app. No build step.
 
 ## Deploy on GitHub Pages
-1. Create a repository and upload `index.html`, `styles.css`, `app.js`, `worker.js` and `README.md` to its root.
+1. Create a repository and upload `index.html`, `styles.css`, `app.js`, `model3d.js`, `worker.js` and `README.md` to its root.
 2. Go to **Settings → Pages**, choose **Deploy from a branch**, then `main` and `/ (root)`.
 3. Open `https://USERNAME.github.io/REPOSITORY/`.
 
@@ -23,3 +23,5 @@ Accounts and progress are stored only in the visitor's browser. The PIN is a dem
 4. Students sign up with the Student role and take the quiz. Teachers sign up with the Teacher role, open the dashboard and enter the code.
 
 New results can take a minute or so to appear. Names are typed by students and are not verified, so ask for class nicknames, not full names. Anyone determined could send fake scores, so do not use this for graded assessment.
+
+The 3D model loads three.js from cdnjs. Without it, or without WebGL, the app shows the 2D diagram.

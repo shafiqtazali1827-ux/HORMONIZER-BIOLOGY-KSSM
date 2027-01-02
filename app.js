@@ -46,6 +46,7 @@ const UI = {
   students:['Students','Pelajar'], attempts:['Attempts','Cubaan'], average:['Average','Purata'], latest:['Latest','Terkini'], best:['Best','Terbaik'], change:['Change since first','Perubahan sejak cubaan pertama'],
   reteach:['Topics to reteach (weakest first)','Topik untuk diulang ajar (paling lemah dahulu)'], support:['Needs support','Perlu bantuan'], csv:['Download CSV','Muat turun CSV'], nodata:['No results yet.','Belum ada keputusan.'],
   gradual:['These changes develop gradually over puberty, not instantly, and vary between people.','Perubahan ini berlaku secara beransur-ansur semasa akil baligh, bukan serta-merta, dan berbeza antara individu.'],
+  drag:['Drag or use arrow keys to rotate','Seret atau guna kekunci anak panah untuk memutar'],
   error:['This view could not load. Try again.','Paparan ini tidak dapat dimuatkan. Cuba lagi.']
 };
 
@@ -174,7 +175,7 @@ function live() {
   return `<h2>${u('model')}</h2><div class="live">${state.view === 'outside' ? '' : part('inside', inside)}${state.view === 'inside' ? '' : part('outside', outside)}</div>`;
 }
 
-const state = { lang: store.get('lang', 'en'), h: 'insulin', level: 50, view: 'both', chat: [], mode: 'login', msg: '', user: '' };
+const state = { lang: store.get('lang', 'en'), h: 'insulin', level: 50, view: 'both', chat: [], mode: 'login', msg: '', user: '', three: true };
 const t = p => p[state.lang === 'bm' ? 1 : 0];
 const u = k => t(UI[k]);
 const hormone = () => H.find(h => h.id === state.h) || H[0];
@@ -224,10 +225,19 @@ function effects() {
   return (state.view === 'outside' ? '' : card('inbody', pair[0])) + (state.view === 'inside' ? '' : card('outbody', pair[1])) + card('feedback', h.fb) + card('exam', h.ex);
 }
 
+function drawFigure() {
+  const h = hormone(), c = LIVE[state.h], b = band(), L = state.level;
+  const at = m => L <= 50 ? m[2] + (m[3] - m[2]) * L / 50 : m[3] + (m[4] - m[3]) * (L - 50) / 50;
+  const ok = state.three && window.HormoneModel?.show($('#figure'), { level: L, view: state.view, hormone: h.id, source: h.s, targets: h.t,
+    signs: b === 'low' ? c.lo : b === 'high' ? c.hi : c.mid || [], urine: h.id === 'adh' ? [at(c.m[1]), at(c.m[2])] : null,
+    label: `${t(h.name)}, ${L}%. ${u('drag')}` });
+  if (!ok) $('#figure').innerHTML = figure();
+  $('#hint').textContent = ok ? u('drag') : '';
+}
 function update() {
   $('#readout').textContent = `${state.level}% · ${u(band())}`;
   $('#level').setAttribute('aria-valuetext', `${state.level}%, ${u(band())}`);
-  $('#figure').innerHTML = figure();
+  drawFigure();
   $('#effects').innerHTML = effects();
   $('#live').innerHTML = live();
 }
@@ -323,7 +333,7 @@ const views = {
   login: () => loginPage(),
   home: () => `<h1>${u('hero')}</h1><p>${u('intro')}</p><p><a class="btn primary" href="#simulator">${u('start')}</a></p><div class="row">${H.map(h => btn('pick', t(h.name), `data-id="${h.id}"`)).join('')}</div>`,
   simulator: () => { const h = hormone(); return `<h1>${t(h.name)}</h1><div class="sim">
-    <div class="panel"><div id="figure"></div><p class="key">${u('source')}: <b>${t(NAMES[h.s])}</b><br>${u('target')}: <b>${h.t.map(i => t(NAMES[i])).join(', ')}</b></p></div>
+    <div class="panel"><div class="row">${btn('dim', state.three ? '2D' : '3D')}<span id="hint" class="muted"></span></div><div id="figure"></div><p class="key">${u('source')}: <b>${t(NAMES[h.s])}</b><br>${u('target')}: <b>${h.t.map(i => t(NAMES[i])).join(', ')}</b></p></div>
     <div><section class="panel"><label for="pick">${u('hormone')}</label> <select id="pick">${H.map(x => `<option value="${x.id}" ${x === h ? 'selected' : ''}>${t(x.name)}</option>`).join('')}</select>
     <p><b>${t(h.gland)}</b><br>${t(h.job)}</p>
     <label for="level">${u('level')}: <output id="readout"></output></label><input id="level" type="range" min="0" max="100" value="${state.level}">
@@ -430,6 +440,7 @@ document.addEventListener('click', e => {
   if (act === 'answer') answer(id);
   if (act === 'next') nextQuestion();
   if (act === 'csv') downloadCSV();
+  if (act === 'dim') { state.three = !state.three; render(); }
   if (act === 'guest') { store.set('guest', true); state.msg = ''; go('home'); }
   if (act === 'mode') { state.mode = id; state.msg = ''; render(); }
   if (act === 'signout') { store.set('session', null); store.set('guest', false); state.msg = ''; state.mode = 'login'; state.chat = []; state.quiz = null; state.data = null; state.dataMsg = ''; go('login'); }
